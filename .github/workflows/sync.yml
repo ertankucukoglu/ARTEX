@@ -13,6 +13,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Fork'u senkronize et
-        run: gh repo sync ${{ github.repository }} --branch main
+        run: gh api --method POST repos/${{ github.repository }}/merge-upstream -f branch=main
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
