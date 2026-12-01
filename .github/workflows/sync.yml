@@ -15,4 +15,4 @@ jobs:
       - name: Fork'u senkronize et
         run: gh api --method POST repos/${{ github.repository }}/merge-upstream -f branch=main
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
