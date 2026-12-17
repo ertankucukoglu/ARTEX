@@ -26,6 +26,7 @@ import (
 	"github.com/Autumn-27/artex/enrich"
 	"github.com/Autumn-27/artex/guard"
 	"github.com/Autumn-27/artex/intercept"
+	"github.com/Autumn-27/artex/jepa"
 	"github.com/Autumn-27/artex/sandbox"
 	"github.com/Autumn-27/artex/traffic"
 	"github.com/Autumn-27/artex/traffic/rewrite"
@@ -284,6 +285,7 @@ type Manager struct {
 	traffic     *traffic.Traffic       // process-wide recording proxy (may be nil)
 	enrich      *enrich.Engine         // engine-side asset auto-completion (DNS/HTTP)
 	interceptor *intercept.Interceptor // user-configured tool-call interception rules
+	jepa        *jepaLink              // world model, nil while it is off (jepa.go); set once by NewManager
 
 	taskUserAgents config.TaskUserAgents // existing tasks verified at startup
 
@@ -463,6 +465,12 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
+	// An ARTEX_JEPA_* value that cannot be read stops the start, like any other
+	// configuration error. Everything else about the world model fails open.
+	jepaCfg, err := jepa.FromEnv()
+	if err != nil {
+		return nil, err
+	}
 	// Resolve the data dir to an ABSOLUTE path up front. Every data path derives
 	// from it — notably the MITM CA cert, whose path is injected into worker shells
 	// (SSL_CERT_FILE/CURL_CA_BUNDLE) and read by WebFetch. A relative path (the
@@ -614,6 +622,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			// pins the connection so the proxy's own dial of the target is
 			// made by the task egress policy.
 			agent.SetSandboxRecordingProxy(tr.ProxyAddr(), tr.PinUpstream)
+			agent.SetRecordingProxyTaskURL(tr.TaskProxyURL)
 			go func() {
 				log.Printf("[traffic] recording proxy on %s (set HTTP_PROXY=%s + trust _ca CA)", proxyAddr, tr.ProxyAddr())
 				if err := tr.Start(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -659,6 +668,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	// Reconcile the seeded browser MCP with the persisted capture state, so a
 	// restart with capture already on keeps Playwright routed through the proxy.
 	m.syncBrowserMCPProxy()
+	m.startJepa(jepaCfg)
 	return m, nil
 }
 
@@ -1191,6 +1201,10 @@ func (m *Manager) UpdateProxyPoolEntry(id int64, edit pgdb.ProxyPoolEdit) (pgdb.
 }
 
 func (m *Manager) Close() error {
+	// Before the lock: the last signals of the engine read the task list.
+	if m.jepa != nil {
+		m.jepa.close()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.traffic != nil {

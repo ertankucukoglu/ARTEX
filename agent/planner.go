@@ -259,6 +259,8 @@ func hintAuthor(origin string) string {
 		return "The human (via the main agent)"
 	case "orchestrator":
 		return "A cross-task orchestration"
+	case WorldModelHintOrigin:
+		return "The world model (an advisory signal, neither an instruction nor evidence)"
 	case "":
 		return "A source that was not recorded"
 	default:
@@ -582,7 +584,7 @@ func plannerSystem(goal, dataDir, workDir string) string {
 
 func plannerSystemWithMode(goal, dataDir, workDir string, compact bool) string {
 	body := renderSystem("planner", plannerDefaultTmpl, PlannerVars{Goal: goal, DataDir: dataDir, Now: nowStr()})
-	return body + plannerCompactSystemNote(compact) + untrustedDataRules + artifactSpec(workDir) + noiseProfileBlock()
+	return body + plannerCompactSystemNote(compact) + untrustedDataRules + plannerPlatformVoiceRule + artifactSpec(workDir) + noiseProfileBlock()
 }
 
 // Plan runs one planning round. emit, if non-nil, receives the planner's execution
@@ -753,8 +755,8 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 		DeepSeekSearchAPIKey:  p.webSearch.DeepSeekAPIKey,
 		DeepSeekSearchModel:   p.webSearch.DeepSeekModel,
 		WebSearchProxy:        p.webSearch.Proxy,
-		BashEnv:               append(proxyEnv(p.proxyAddr, p.proxyCACert), taskEnv(taskID)), // Bash subcommands go through the proxy + trust its CA by default
-		WorkingDir:            taskDir,                                                       // the main run directory <workDir>/tasks/<taskID>/main
+		BashEnv:               append(proxyEnvForTask(p.proxyAddr, p.proxyCACert, taskID), taskEnv(taskID)), // Bash subcommands go through the proxy + trust its CA by default
+		WorkingDir:            taskDir,                                                                      // the main run directory <workDir>/tasks/<taskID>/main
 		ToolOutputDir:         TaskToolOutputDir(p.workDir, taskID, taskDir),
 		MaxTurns:              p.turnCap(ctx), // 0 = unlimited; clamped by task turn budget and forced wrap-up cap
 		MaxDuration:           maxDur,         // 0=unlimited; with a deadline = time remaining until it
